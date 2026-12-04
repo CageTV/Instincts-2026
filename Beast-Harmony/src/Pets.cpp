@@ -153,6 +153,44 @@ namespace Pets
 			}
 		}
 
+		// A story fight (a Companions spar, a quest ally turned hostile) marks its NPC Essential on the reference. The engine still sends an ally pet in against that NPC
+		// and the NPC may turn on the pet: a pet stays out of a fight with a humanoid, essential NPC who is hostile to the player.
+		bool IsStoryFoe(RE::Actor* a_foe)
+		{
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			if (!a_foe || !player || a_foe == player || a_foe->IsDead() || !a_foe->IsEssential() || !a_foe->IsHostileToActor(player)) {
+				return false;
+			}
+			const auto* race = a_foe->GetRace();
+			return race && race->HasKeywordString("ActorTypeNPC"sv);
+		}
+
+		bool StandDown(RE::Actor* a_pet, RE::Actor* a_foe, const char* a_why)
+		{
+			if (!a_pet || !IsInstinctsPet(a_pet) || a_pet->IsDead() || !IsStoryFoe(a_foe)) {
+				return false;
+			}
+			a_pet->StopCombat();
+			SKSE::log::info("pet {} [{:08X}] stands down from story fight with {} [{:08X}] ({})", a_pet->GetName() ? a_pet->GetName() : "?", a_pet->GetFormID(), a_foe->GetName() ? a_foe->GetName() : "?", a_foe->GetFormID(), a_why);
+			return true;
+		}
+
+		struct CombatSink : RE::BSTEventSink<RE::TESCombatEvent>
+		{
+			RE::BSEventNotifyControl ProcessEvent(const RE::TESCombatEvent* a_event, RE::BSTEventSource<RE::TESCombatEvent>*) override
+			{
+				if (a_event && S.ok && Config::GetPets().enabled && a_event->newState.get() != RE::ACTOR_COMBAT_STATE::kNone) {
+					auto* pet = a_event->actor ? a_event->actor->As<RE::Actor>() : nullptr;
+					auto* foe = a_event->targetActor ? a_event->targetActor->As<RE::Actor>() : nullptr;
+					if (pet && foe) {
+						StandDown(pet, foe, "combat event");
+					}
+				}
+				return RE::BSEventNotifyControl::kContinue;
+			}
+		};
+		CombatSink combatSink;
+
 		// runs on the game thread
 		void Scan()
 		{
@@ -170,6 +208,8 @@ namespace Pets
 					continue;
 				}
 				if (actor->IsInCombat()) {
+					const auto target = actor->GetActorRuntimeData().currentCombatTarget.get();
+					StandDown(actor.get(), target.get(), "scan");
 					continue;  // the engine raises aggression / drops confidence mid-fight (a hurt animal flees): leave that alone, put the class values back afterwards
 				}
 				if (const auto* sp = SpeciesOf(actor.get())) {
@@ -201,6 +241,7 @@ namespace Pets
 		if (!S.ok) {
 			return;
 		}
+		RE::ScriptEventSourceHolder::GetSingleton()->AddEventSink<RE::TESCombatEvent>(&combatSink);
 		// a light poll: every few seconds ask the game thread to look over the loaded animals
 		std::thread([] {
 			while (!stopping.load()) {
