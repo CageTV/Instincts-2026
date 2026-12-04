@@ -1,4 +1,4 @@
-Instincts - The BeastMaster 0.2.1
+Instincts - The BeastMaster 0.2.3
 
 Find, tame, feed and train the animals of Skyrim. A continuation of "Instincts - Animal Taming in Skyrim" by Kheree (Mumirnik, Nexus 63224), which is no
 longer maintained. This mod contains everything in ONE plugin: Kheree's original Instincts 1.1.6 content, our fixes, and Beast Harmony (a native SKSE
@@ -11,8 +11,16 @@ REPLACES (do not run together with this mod, remove or disable them):
 Install this mod instead of all three.
 
 REQUIRES
-  - Skyrim Special Edition with SKSE and Address Library for SKSE Plugins. Built and tested only on 1.7.104.0.
-  - Optional: SKSE Menu Framework (settings page and the knock-out HUD icon).
+  - Skyrim Special Edition / Anniversary Edition, version 1.7.104.0 (the only version it was built and tested on).
+  - SKSE64 (Skyrim Script Extender) matching your game version.
+  - Address Library for SKSE Plugins (Nexus 32444), the "All in one" file for your game version.
+  - The official DLC: Dawnguard, Hearthfires, Dragonborn (the plugin has them as masters).
+  - Microsoft Visual C++ 2015-2022 Redistributable (x64), which SKSE plugins need anyway.
+  OPTIONAL (the mod works without them; each switches on one feature):
+  - SKSE Menu Framework (Nexus 120352): settings page and the knock-out HUD icon.
+  - SkyPrompt (Nexus 148703): the pet command prompts on screen (a message box is used without it).
+  - Harbinger - AI Package Management Framework (Nexus 190663): pet jobs. Without it the jobs are off.
+  Not required: SkyUI, PapyrusUtil, PO3 Papyrus Extender, Animallica. (Animallica / Dynamic Animal Variants Plus animals are recognised if installed.)
 
 SAVES: the plugin has a new name, so saves made with the original Instincts, Instincts - Fixes or Beast Harmony 0.1.0 do NOT carry over. Start a new
 game or a save without any of them. Other plugins that name "Instincts - Animal Taming in Skyrim.esp" as a master or in an ini line (for example a KID

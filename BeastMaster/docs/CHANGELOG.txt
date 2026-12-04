@@ -1,3 +1,9 @@
+0.2.3
+  - Pets no longer join a story fight: when an essential, humanoid NPC who is hostile to you attacks you (for example Vilkas in the Companions sparring), a tamed animal stays out of it instead of attacking him and being killed. Ordinary enemies are unchanged.
+
+0.2.2
+  - Taming prompt: the second button is renamed "Cancel" for EVERY "Attempt to Tame" box, also when the box skip takes it (0.2.1 could still show two "Attempt to Tame" buttons).
+
 0.2.1
   - Taming prompt: the "Attempt to Tame" box is now recognised by its button label (not by the engine's internal callback type, which another mod that wraps message
     boxes can change). The second button, which used to repeat "Attempt to Tame", is always renamed "Cancel", also when the box skip could not take the box.
