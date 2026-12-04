@@ -8,7 +8,9 @@
 #include "Pets.h"
 #include "Config.h"
 
+#include <chrono>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace Pets
@@ -125,8 +127,13 @@ namespace Pets
 			return file && file->GetFilename() == kInstincts;
 		}
 
+		bool g_storyFight = false;  // game thread only: a story foe is in combat right now, so pets keep Assistance 0 and are not restored
+
 		void Apply(RE::Actor* a_pet, const Species& sp)
 		{
+			if (g_storyFight) {
+				return;  // do not put Assistance back while a story fight is on
+			}
 			const auto& ai = AIFor(sp.cls);
 			auto*       av = a_pet->AsActorValueOwner();
 			const float wasA = av->GetActorValue(RE::ActorValue::kAggression);
@@ -155,6 +162,7 @@ namespace Pets
 
 		// A story fight (a Companions spar, a quest ally turned hostile) marks its NPC Essential on the reference. The engine still sends an ally pet in against that NPC
 		// and the NPC may turn on the pet: a pet stays out of a fight with a humanoid, essential NPC who is hostile to the player.
+		// Never cancel combat inside the engine's own combat event (the first version did and the game hung): the event only queues the work for the game thread.
 		bool IsStoryFoe(RE::Actor* a_foe)
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();
@@ -165,26 +173,38 @@ namespace Pets
 			return race && race->HasKeywordString("ActorTypeNPC"sv);
 		}
 
-		bool StandDown(RE::Actor* a_pet, RE::Actor* a_foe, const char* a_why)
+		std::unordered_map<RE::FormID, std::chrono::steady_clock::time_point> g_standDownAt;  // game thread only
+
+		void StandDown(RE::Actor* a_pet, RE::Actor* a_foe, const char* a_why)
 		{
 			if (!a_pet || !IsInstinctsPet(a_pet) || a_pet->IsDead() || !IsStoryFoe(a_foe)) {
-				return false;
+				return;
 			}
+			const auto now = std::chrono::steady_clock::now();
+			auto&      last = g_standDownAt[a_pet->GetFormID()];
+			if (now - last < std::chrono::seconds(2)) {
+				return;
+			}
+			last = now;
+			a_pet->AsActorValueOwner()->SetActorValue(RE::ActorValue::kAssistance, 0.0f);  // helps nobody: the engine's call-for-help no longer pulls it in
 			a_pet->StopCombat();
 			SKSE::log::info("pet {} [{:08X}] stands down from story fight with {} [{:08X}] ({})", a_pet->GetName() ? a_pet->GetName() : "?", a_pet->GetFormID(), a_foe->GetName() ? a_foe->GetName() : "?", a_foe->GetFormID(), a_why);
-			return true;
 		}
 
 		struct CombatSink : RE::BSTEventSink<RE::TESCombatEvent>
 		{
 			RE::BSEventNotifyControl ProcessEvent(const RE::TESCombatEvent* a_event, RE::BSTEventSource<RE::TESCombatEvent>*) override
 			{
-				if (a_event && S.ok && Config::GetPets().enabled && a_event->newState.get() != RE::ACTOR_COMBAT_STATE::kNone) {
-					auto* pet = a_event->actor ? a_event->actor->As<RE::Actor>() : nullptr;
-					auto* foe = a_event->targetActor ? a_event->targetActor->As<RE::Actor>() : nullptr;
-					if (pet && foe) {
-						StandDown(pet, foe, "combat event");
-					}
+				if (a_event && S.ok && Config::GetPets().enabled && a_event->newState.get() != RE::ACTOR_COMBAT_STATE::kNone && a_event->actor && a_event->targetActor) {
+					const auto petId = a_event->actor->GetFormID();
+					const auto foeId = a_event->targetActor->GetFormID();
+					SKSE::GetTaskInterface()->AddTask([petId, foeId] {
+						auto* pet = RE::TESForm::LookupByID<RE::Actor>(petId);
+						auto* foe = RE::TESForm::LookupByID<RE::Actor>(foeId);
+						if (pet && foe && pet != foe) {
+							StandDown(pet, foe, "combat event");
+						}
+					});
 				}
 				return RE::BSEventNotifyControl::kContinue;
 			}
@@ -202,6 +222,14 @@ namespace Pets
 			if (!player || !player->Is3DLoaded() || !lists) {
 				return;
 			}
+			g_storyFight = false;
+			for (auto& handle : lists->highActorHandles) {
+				const auto foe = handle.get();
+				if (foe && foe.get() != player && foe->IsInCombat() && foe->Is3DLoaded() && IsStoryFoe(foe.get())) {
+					g_storyFight = true;
+					break;
+				}
+			}
 			for (auto& handle : lists->highActorHandles) {
 				const auto actor = handle.get();
 				if (!actor || actor.get() == player || actor->IsDead() || !IsInstinctsPet(actor.get())) {
@@ -211,6 +239,10 @@ namespace Pets
 					const auto target = actor->GetActorRuntimeData().currentCombatTarget.get();
 					StandDown(actor.get(), target.get(), "scan");
 					continue;  // the engine raises aggression / drops confidence mid-fight (a hurt animal flees): leave that alone, put the class values back afterwards
+				}
+				if (g_storyFight) {
+					actor->AsActorValueOwner()->SetActorValue(RE::ActorValue::kAssistance, 0.0f);  // a pet that has not joined yet is kept out too
+					continue;
 				}
 				if (const auto* sp = SpeciesOf(actor.get())) {
 					Apply(actor.get(), *sp);
